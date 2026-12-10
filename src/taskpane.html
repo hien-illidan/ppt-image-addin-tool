@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="X-UA-Compatible" content="IE=Edge">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Replace Images</title>
+  <!-- Office.js: required for the add-in to talk to PowerPoint. Outside PowerPoint the page runs in test mode. -->
+  <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
+  <link rel="stylesheet" href="taskpane.css">
+</head>
+<body>
+  <div id="app">
+    <div class="topbar">
+      <div>
+        <div class="title" id="slideTitle">Đang kết nối PowerPoint…</div>
+        <div class="sub" id="slideSub"></div>
+      </div>
+      <button class="btn icon" id="refreshBtn" title="Đọc lại slide đang chọn">⟳</button>
+    </div>
+
+    <div id="devBar" class="banner info" hidden>
+      <b>Chế độ thử ngoài PowerPoint.</b> Chọn một file PPTX để thử; khi bấm Áp dụng, tool tải về file đã sửa.
+      <div class="row">
+        <label class="btn small">Chọn file PPTX<input type="file" id="devPptx" accept=".pptx"></label>
+        <select id="devSlide" hidden></select>
+      </div>
+    </div>
+    <div id="banner"></div>
+
+    <section class="block">
+      <div id="stageArea"><div class="empty">Chưa có slide.</div></div>
+      <div id="slotList"></div>
+    </section>
+
+    <section class="block">
+      <div class="block-head">
+        <b>Hình trong folder <span class="muted" id="folderCount"></span></b>
+        <div class="row">
+          <label class="btn small">Mở folder<input type="file" id="folderInput" webkitdirectory multiple></label>
+          <label class="btn small" title="Thêm vài hình lẻ">＋<input type="file" id="filesInput" accept="image/*" multiple></label>
+        </div>
+      </div>
+      <div class="row">
+        <input type="search" id="search" placeholder="Lọc theo tên file…">
+        <button class="btn small" id="autoMap" title="Map lần lượt các hình chưa dùng vào những khung còn trống">Tự map</button>
+      </div>
+      <div id="folderArea"></div>
+    </section>
+
+    <details class="block options">
+      <summary>Tùy chọn</summary>
+      <label class="opt">Khi chèn lại slide:
+        <select id="formatting">
+          <option value="UseDestinationTheme">Dùng theme/layout của file đang mở (khuyên dùng)</option>
+          <option value="KeepSourceFormatting">Giữ nguyên định dạng gốc (có thể sinh thêm master)</option>
+        </select>
+      </label>
+    </details>
+    <div class="spacer"></div>
+  </div>
+
+  <div class="bottombar">
+    <span class="seg" title="Cách đặt hình mới vào khung">
+      <button id="modeFill" class="on" title="Cắt hình cho lấp đầy khung">Fill</button>
+      <button id="modeFit" title="Hiện trọn hình, có thể có viền trống">Fit</button>
+    </span>
+    <button class="btn primary" id="applyBtn" disabled>Áp dụng vào slide</button>
+  </div>
+  <div class="toast" id="toast"></div>
+
+  <script src="pptx-core.js"></script>
+  <script src="taskpane.js"></script>
+</body>
+</html>

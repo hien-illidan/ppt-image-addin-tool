@@ -1,0 +1,23 @@
+{
+  "name": "ppt-image-replacer-addin",
+  "version": "1.0.0",
+  "private": true,
+  "description": "PowerPoint add-in: replace the pictures of the selected slide with images from a folder, keeping every frame's position and size.",
+  "config": {
+    "app_to_debug": "powerpoint",
+    "app_type_to_debug": "desktop",
+    "dev_server_port": 3000
+  },
+  "scripts": {
+    "dev-server": "node server.js",
+    "start": "office-addin-debugging start manifest.xml desktop --app powerpoint --dev-server \"npm run dev-server\" --dev-server-port 3000",
+    "stop": "office-addin-debugging stop manifest.xml",
+    "try": "node server.js --http",
+    "validate": "office-addin-manifest validate manifest.xml"
+  },
+  "devDependencies": {
+    "office-addin-debugging": "^7.0.1",
+    "office-addin-dev-certs": "^3.0.1",
+    "office-addin-manifest": "^3.0.1"
+  }
+}
