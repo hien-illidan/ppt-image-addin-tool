@@ -31,6 +31,8 @@
     devFile: null,
     banner: null,        // {kind, items: [{key, params}], actions: [{key, params, fn}]}
     ruleFilter: null,    // filter text set by the last auto map
+    slideB64: null,      // the selected slide as it was read (for Undo)
+    lastApply: null,     // {slideId, b64}: what Undo puts back
   };
 
   /* ======================= small UI helpers ======================= */
@@ -69,21 +71,26 @@
   }
 
   /* ======================= PowerPoint ======================= */
-  async function loadSelectedSlide() {
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+  /** Read a slide into the pane: the selected one, or the slide with this id */
+  async function loadSlide(slideId) {
     if (state.busy) return;
     setBusy(true, 'busy.reading');
     try {
       await PowerPoint.run(async ctx => {
-        const sel = ctx.presentation.getSelectedSlides(); sel.load('items/id');
         const all = ctx.presentation.slides; all.load('items/id');
+        let sel = null;
+        if (!slideId) { sel = ctx.presentation.getSelectedSlides(); sel.load('items/id'); }
         await ctx.sync();
-        if (!sel.items.length) { setSlide(null); banner('info', 'banner.selectSlide'); return; }
-        const s = sel.items[0];
-        const b64 = s.exportAsBase64();
+        const id = slideId || (sel.items[0] && sel.items[0].id);
+        if (!id || !all.items.some(x => x.id === id)) { setSlide(null); banner('info', 'banner.selectSlide'); return; }
+        const b64 = all.getItem(id).exportAsBase64();
         await ctx.sync();
         const parsed = await parsePptx(base64ToBytes(b64.value));
-        setSlide(parsed, 0, s.id, all.items.findIndex(x => x.id === s.id) + 1);
-        if (sel.items.length > 1) banner('info', { key: 'banner.multiSel', params: { c: sel.items.length, n: state.slideNumber } });
+        setSlide(parsed, 0, id, all.items.findIndex(x => x.id === id) + 1);
+        state.slideB64 = b64.value; // kept so "Undo" can put this exact slide back
+        if (sel && sel.items.length > 1) banner('info', { key: 'banner.multiSel', params: { c: sel.items.length, n: state.slideNumber } });
         else banner(null);
       });
     } catch (err) {
@@ -91,6 +98,7 @@
       banner('error', { key: 'banner.readError', params: { e: errText(err) } });
     } finally { setBusy(false); }
   }
+  const loadSelectedSlide = () => loadSlide(null);
 
   let selTimer = null;
   function onSelectionChanged() {
@@ -105,7 +113,7 @@
           await ctx.sync();
           if (sel.items.length) { id = sel.items[0].id; number = all.items.findIndex(x => x.id === id) + 1; }
         });
-        if (!id || id === state.slideId) return;
+        if (!id || id === state.slideId || state.busy) return;
         if (!state.assign.size) return loadSelectedSlide();
         banner('warn', { key: 'banner.switched', params: { n: number, o: state.slideNumber } }, [
           { key: 'btn.applyTo', params: { n: state.slideNumber }, fn: apply },
@@ -115,23 +123,68 @@
     }, 350);
   }
 
-  async function applyInPowerPoint(b64) {
-    await PowerPoint.run(async ctx => {
-      const slides = ctx.presentation.slides; slides.load('items/id');
+  /**
+   * Put `b64` (a one-slide .pptx) in place of the slide `targetId` and return the new slide's id.
+   * Never leaves two copies behind:
+   *  - the new slide is found by its id (an id that was not there before), not by position,
+   *    and PowerPoint gets a few seconds to show it (the web version can be slow);
+   *  - the old slide is deleted and checked; if it cannot be removed, the new slide is removed again.
+   */
+  async function replaceSlide(targetId, b64) {
+    return PowerPoint.run(async ctx => {
+      const ids = async () => { const c = ctx.presentation.slides; c.load('items/id'); await ctx.sync(); return c.items.map(x => x.id); };
+      const before = await ids();
+      if (!before.includes(targetId)) throw new Error(t('err.noOriginal'));
+
+      ctx.presentation.insertSlidesFromBase64(b64, { formatting: INSERT_FORMATTING, targetSlideId: targetId });
       await ctx.sync();
-      const idx = slides.items.findIndex(s => s.id === state.slideId);
-      if (idx < 0) throw new Error(t('err.noOriginal'));
-      ctx.presentation.insertSlidesFromBase64(b64, { formatting: INSERT_FORMATTING, targetSlideId: state.slideId });
-      await ctx.sync();
-      const after = ctx.presentation.slides; after.load('items/id');
-      await ctx.sync();
-      const inserted = after.items[idx + 1];
-      if (!inserted || inserted.id === state.slideId) throw new Error(t('err.insertFail'));
-      after.getItem(state.slideId).delete();
-      await ctx.sync();
-      ctx.presentation.setSelectedSlides([inserted.id]);
-      await ctx.sync();
+
+      let newId = null;
+      for (let i = 0; i < 20 && !newId; i++) {
+        const now = await ids();
+        const added = now.filter(id => !before.includes(id));
+        newId = added.find(id => now.indexOf(id) === now.indexOf(targetId) + 1) || added[0] || null;
+        if (!newId) await sleep(250);
+      }
+      if (!newId) throw new Error(t('err.insertFail'));
+
+      let gone = false;
+      for (let i = 0; i < 3 && !gone; i++) {
+        try { ctx.presentation.slides.getItem(targetId).delete(); await ctx.sync(); } catch (e) { console.warn('delete old slide', e); }
+        gone = !(await ids()).includes(targetId);
+        if (!gone) await sleep(300);
+      }
+      if (!gone) {
+        // Take the new copy out again so the deck is as it was; say so plainly if even that fails
+        let rolledBack = false;
+        for (let i = 0; i < 3 && !rolledBack; i++) {
+          try { ctx.presentation.slides.getItem(newId).delete(); await ctx.sync(); } catch (e) { console.warn('roll back new slide', e); }
+          rolledBack = !(await ids()).includes(newId);
+          if (!rolledBack) await sleep(300);
+        }
+        throw new Error(t(rolledBack ? 'err.deleteFail' : 'err.leftCopy', { n: (await ids()).indexOf(newId) + 1 }));
+      }
+      try { ctx.presentation.setSelectedSlides([newId]); await ctx.sync(); } catch (e) { console.warn('select new slide', e); }
+      return newId;
     });
+  }
+
+  /** Put the slide back exactly as it was before the last "Apply" */
+  async function undo() {
+    const last = state.lastApply;
+    if (!last || state.busy) return;
+    setBusy(true, 'busy.undoing');
+    try {
+      const id = await replaceSlide(last.slideId, last.b64);
+      state.lastApply = null;
+      state.assign.clear();
+      setBusy(false);
+      await loadSlide(id);
+      banner('ok', 'banner.undone');
+    } catch (err) {
+      console.error(err);
+      banner('error', { key: 'banner.undoError', params: { e: errText(err) } });
+    } finally { if (state.busy) setBusy(false); }
   }
 
   /* ======================= Apply ======================= */
@@ -143,11 +196,13 @@
       const blob = await buildPptx(state.parsed, new Map([[state.slideIdx, imgs]]), state.mode);
       const count = imgs.size;
       if (state.inOffice) {
-        await applyInPowerPoint(await blobToBase64(blob));
+        const before = state.slideB64, number = state.slideNumber;
+        const newId = await replaceSlide(state.slideId, await blobToBase64(blob));
         state.assign.clear();
         setBusy(false);
-        await loadSelectedSlide();
-        banner('ok', { key: 'banner.applied', params: { c: count, n: state.slideNumber } });
+        await loadSlide(newId); // read the new slide by id, not by selection (selection can lag behind)
+        state.lastApply = { slideId: newId, b64: before };
+        banner('ok', { key: 'banner.applied', params: { c: count, n: number } }, [{ key: 'btn.undo', fn: undo }]);
       } else {
         const a = document.createElement('a');
         a.href = URL.createObjectURL(blob);
@@ -160,6 +215,82 @@
       console.error(err);
       banner('error', { key: 'banner.applyError', params: { e: errText(err) } });
     } finally { if (state.busy) setBusy(false); }
+  }
+
+  /* ======================= Export PDF ======================= */
+  function download(blob, name) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = name; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  }
+  const docBaseName = () => {
+    const url = (Office.context.document && Office.context.document.url) || '';
+    return (decodeURIComponent(url.split(/[\\/]/).pop() || '').replace(/\.pptx?$/i, '').replace(/[\\/:*?"<>|]+/g, '-').trim()) || 'Slides';
+  };
+
+  /** Each selected slide -> its own PDF named after the Veeva number, saved in a folder the user picks */
+  async function exportPdf() {
+    if (state.busy) return;
+    if (!state.inOffice) return banner('info', 'pdf.onlyOffice');
+    // Ask for the folder first, while the click still counts as the user's action
+    let dir = null;
+    if (window.showDirectoryPicker) {
+      try { dir = await window.showDirectoryPicker({ id: 'imgtool-pdf', mode: 'readwrite' }); }
+      catch (e) { if (e.name === 'AbortError') return; console.warn('folder picker', e); }
+    }
+    setBusy(true, 'busy.pdf');
+    try {
+      // 1. selected slides in deck order, and the Veeva number of each
+      const sel = await PowerPoint.run(async ctx => {
+        const all = ctx.presentation.slides; all.load('items/id');
+        const picked = ctx.presentation.getSelectedSlides(); picked.load('items/id');
+        await ctx.sync();
+        const ids = all.items.map(x => x.id);
+        const chosen = picked.items.map(x => x.id).filter(id => ids.includes(id)).sort((a, b) => ids.indexOf(a) - ids.indexOf(b));
+        const exports = chosen.map(id => all.getItem(id).exportAsBase64());
+        await ctx.sync();
+        return { count: ids.length, items: chosen.map((id, k) => ({ index: ids.indexOf(id), number: ids.indexOf(id) + 1, b64: exports[k].value })) };
+      });
+      if (!sel.items.length) throw new Error(t('pdf.err.noSel'));
+      for (const it of sel.items) {
+        const parsed = await parsePptx(base64ToBytes(it.b64));
+        it.codes = MapRules.helpers.tableValues(parsed.slides[0], /veeva/i);
+        PptxCore.revoke(parsed); delete it.b64;
+      }
+      // 2. the whole deck as PDF, then one page per selected slide
+      const src = await PdfExport.openPdf(await PdfExport.getWholeFile(Office.FileType.Pdf));
+      const map = await PdfExport.pageMap(src.getPageCount(), sel.count,
+        async () => PdfExport.hiddenFlags(await PdfExport.getWholeFile(Office.FileType.Compressed)));
+      const names = PdfExport.fileNames(sel.items);
+      const files = [], hidden = [];
+      for (const [k, it] of sel.items.entries()) {
+        const page = map[it.index];
+        if (page == null) { hidden.push(it.number); continue; }
+        files.push({ name: names[k], data: await PdfExport.extract(src, page) });
+      }
+      if (!files.length) throw new Error(t('pdf.err.allHidden'));
+      // 3. save
+      const msgs = [], list = esc(files.map(f => f.name).join(', '));
+      if (dir) {
+        const replaced = await PdfExport.writeToFolder(dir, files);
+        msgs.push({ key: 'pdf.saved', params: { c: files.length, f: esc(dir.name), names: list } });
+        if (replaced.length) msgs.push({ key: 'pdf.replaced', params: { names: esc(replaced.join(', ')) } });
+      } else if (files.length === 1) {
+        download(new Blob([files[0].data], { type: 'application/pdf' }), files[0].name);
+        msgs.push({ key: 'pdf.downloaded', params: { names: list } });
+      } else {
+        const zipName = docBaseName() + '_PDF.zip';
+        download(await PptxCore.zipFiles(files), zipName);
+        msgs.push({ key: 'pdf.zipped', params: { c: files.length, f: esc(zipName), names: list } });
+      }
+      if (hidden.length) msgs.push({ key: 'pdf.hidden', params: { n: hidden.join(', ') } });
+      if (state.assign.size) msgs.push({ key: 'pdf.unapplied' });
+      banner(hidden.length || state.assign.size ? 'warn' : 'ok', msgs);
+      window.__lastPdfFiles = files; // for automated checks
+    } catch (err) {
+      console.error(err);
+      banner('error', { key: 'pdf.error', params: { e: errText(err) } });
+    } finally { setBusy(false); }
   }
 
   /* ======================= Test mode (no PowerPoint) ======================= */
@@ -282,6 +413,7 @@
     const b = $('applyBtn');
     b.disabled = state.busy || !state.parsed || !state.assign.size;
     b.textContent = state.busy ? t(state.busyKey) : t('apply');
+    $('pdfBtn').disabled = state.busy;
   }
   function render() { I18n.apply(); renderHeader(); renderBanner(); renderStage(); renderSlots(); renderFolder(); renderDevSlides(); updateApply(); }
 
@@ -413,6 +545,7 @@
   $('search').oninput = renderFolder;
   $('autoMap').onclick = autoMap;
   $('applyBtn').onclick = apply;
+  $('pdfBtn').onclick = exportPdf;
   $('devPptx').onchange = e => { const f = e.target.files[0]; if (f) devLoad(f); e.target.value = ''; };
   $('devSlide').onchange = e => switchDevSlide(+e.target.value);
   $('refreshBtn').onclick = () => {
@@ -464,5 +597,5 @@
     startTestMode(); // office.js could not load (offline / plain browser)
   }
 
-  window.__taskpane = { state, devLoad, addImages, assign, autoMap, apply, switchDevSlide, setLang };
+  window.__taskpane = { state, devLoad, addImages, assign, autoMap, apply, switchDevSlide, setLang, replaceSlide, undo, loadSlide, exportPdf };
 })();

@@ -325,5 +325,10 @@
     return new Promise((ok, bad) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(',')[1]); fr.onerror = bad; fr.readAsDataURL(blob); });
   }
 
-  window.PptxCore = { parsePptx, buildPptx, revoke, srcRect, base64ToBytes, blobToBase64, extOf, MIME };
+  /** Open a .pptx for reading parts (used by the PDF export to find hidden slides) */
+  const openPackage = buf => new Pkg(readZip(buf));
+  /** Pack files [{name, data: Uint8Array}] into a .zip Blob (stored, no compression: PDFs are already compressed) */
+  const zipFiles = async files => new Blob([await writeZip(files.map(f => ({ name: f.name, data: f.data, compress: false })))], { type: 'application/zip' });
+
+  window.PptxCore = { parsePptx, buildPptx, revoke, srcRect, base64ToBytes, blobToBase64, extOf, MIME, openPackage, readRels, zipFiles, NS };
 })();

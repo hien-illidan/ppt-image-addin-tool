@@ -12,6 +12,8 @@ Add-in thêm nút **Replace Images** vào tab **Home** của PowerPoint. Bấm n
 4. Chọn **Fill** (cắt cho đầy khung) hoặc **Fit** (hiện trọn hình).
 5. Bấm **Apply to slide**: slide được thay ngay tại chỗ, vị trí và kích thước các khung giữ nguyên.
 
+Sau khi áp dụng, bấm **Undo/Hoàn tác** trong thông báo để đưa slide về như cũ. Không dùng Ctrl+Z: tool thay slide bằng 2 bước (chèn slide mới, xóa slide cũ), nên Ctrl+Z một lần chỉ hoàn tác một bước và để lại 2 slide.
+
 Khi chuyển sang slide khác, tool tự đọc slide mới. Nếu còn hình đã map mà chưa áp dụng, tool sẽ hỏi trước. Nút **EN/VI** ở góc trên đổi ngôn ngữ (mặc định EN, tool nhớ lựa chọn).
 
 ## Rule tự map
@@ -31,6 +33,20 @@ Các rule nằm trong `src/rules.js`. Thêm rule mới bằng cách thêm một 
    - Dáng khung lệch quá xa so với mọi hình (hơn khoảng 35%).
 
 Text giao diện EN/VI nằm trong `src/i18n.js`.
+
+## Xuất PDF
+
+1. Chọn một hoặc nhiều slide ở cột hình slide bên trái (giữ Ctrl để chọn nhiều).
+2. Bấm **PDF** ở thanh dưới, rồi chọn folder để lưu. Lần sau hộp chọn mở lại đúng folder lần trước.
+3. Mỗi slide thành một file PDF, đặt tên theo số Veeva trong bảng trên slide:
+   - Một số Veeva: `SG26OB00181.pdf`. Hai số trên cùng slide: `SG26OB00166_SG26OB00179.pdf`.
+   - Nhiều slide trùng tên: tất cả được đánh số `SG26OB00181_1.pdf`, `SG26OB00181_2.pdf`, ...
+   - Slide không có số Veeva: `Slide_12.pdf`.
+   - File cùng tên đã có trong folder sẽ bị ghi đè, và tool có báo tên các file đó.
+4. Slide ẩn không có trong PDF nên được bỏ qua (tool có báo). Hình đã map mà chưa bấm Áp dụng thì không có trong PDF.
+5. Nếu PowerPoint không mở được hộp chọn folder (có thể xảy ra trên PowerPoint web), tool tải về một file zip chứa các PDF, hoặc tải thẳng file PDF nếu chỉ chọn một slide.
+
+Cách làm: Office.js không xuất được PDF cho từng slide, nên tool lấy PDF của cả file (`getFileAsync`) rồi tách trang bằng thư viện pdf-lib (`src/lib/`, giấy phép MIT). File lớn có thể mất vài giây đến vài chục giây.
 
 ## Yêu cầu
 
@@ -125,6 +141,8 @@ src/taskpane.html   giao diện khung bên phải
 src/taskpane.js     đọc/ghi slide qua Office.js, xử lý map hình
 src/rules.js        rule tự map (Novo, ...)
 src/i18n.js         text giao diện EN/VI
+src/pdf-export.js   xuất PDF từng slide
+src/lib/            pdf-lib (tách trang PDF)
 src/pptx-core.js    đọc/ghi PPTX, thay hình giữ nguyên khung (không cần thư viện)
 src/commands.html   file bắt buộc theo manifest
 scripts/bump-version.js  tăng số phiên bản (npm run bump)
