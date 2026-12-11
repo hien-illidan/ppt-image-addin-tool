@@ -13,7 +13,8 @@
     "start": "office-addin-debugging start manifest.xml desktop --app powerpoint --dev-server \"npm run dev-server\" --dev-server-port 3000",
     "stop": "office-addin-debugging stop manifest.xml",
     "try": "node server.js --http",
-    "validate": "office-addin-manifest validate manifest.xml"
+    "validate": "office-addin-manifest validate manifest.xml",
+    "bump": "node scripts/bump-version.js"
   },
   "devDependencies": {
     "office-addin-debugging": "^7.0.1",

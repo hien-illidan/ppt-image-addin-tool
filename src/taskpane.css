@@ -98,3 +98,5 @@ input[type=search] { flex: 1; min-width: 0; padding: 5px 8px; border: 1px solid 
 .toast.show { opacity: 1; }
 body.busy { cursor: progress; }
 body.busy .bottombar .btn, body.busy .slot { pointer-events: none; }
+
+.version { position: fixed; right: 8px; bottom: 58px; font-size: 10px; color: #b0b6c0; pointer-events: none; }

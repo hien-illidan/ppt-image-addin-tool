@@ -94,7 +94,12 @@ Với PowerPoint bản web: **Home → Add-ins → More Add-ins → My Add-ins �
 
 ## Cập nhật tool
 
-- **Sửa code** trong `src/` hoặc `assets/`: chỉ cần `git push`. Khoảng 10 phút sau (GitHub Pages có cache), user đóng mở lại khung tool là có bản mới, không phải cài lại.
+- **Sửa code** trong `src/` hoặc `assets/`:
+  1. Chạy `npm run bump` để tăng số phiên bản (ví dụ 1.1.0 → 1.1.1), hoặc `npm run bump -- 1.2.0` để đặt số cụ thể. Số phiên bản hiện mờ ở góc dưới bên phải khung tool.
+  2. `git add .`, `git commit`, `git push`.
+  3. Đợi khoảng 10 phút (GitHub Pages có cache), rồi user đóng hẳn PowerPoint và mở lại. Thấy số phiên bản mới là đã cập nhật.
+  4. Nếu vẫn là bản cũ: đóng PowerPoint, chạy lệnh bên dưới để xóa cache add-in rồi mở lại (hoặc chạy lại `install.cmd`, file này cũng xóa cache):
+     `Remove-Item "$env:LOCALAPPDATA\Microsoft\Office\16.0\Wef\*" -Recurse -Force`
 - **Sửa `manifest.prod.xml`** (đổi tên nút, icon, link): user phải gỡ và cài lại add-in. Nếu vẫn hiện bản cũ thì đóng PowerPoint và xóa cache `%LOCALAPPDATA%\Microsoft\Office\16.0\Wef\`.
 - Nhờ IT deploy `manifest.prod.xml` qua Microsoft 365 admin center (Integrated apps) thì nút sẽ tự hiện trên máy mọi người.
 
@@ -122,6 +127,7 @@ src/rules.js        rule tự map (Novo, ...)
 src/i18n.js         text giao diện EN/VI
 src/pptx-core.js    đọc/ghi PPTX, thay hình giữ nguyên khung (không cần thư viện)
 src/commands.html   file bắt buộc theo manifest
+scripts/bump-version.js  tăng số phiên bản (npm run bump)
 assets/             icon
 test-files/         file PPTX và hình mẫu để thử
 ```
