@@ -203,7 +203,13 @@
         if (MIME[pic.ext]) pic.url = URL.createObjectURL(new Blob([await pkg.bytes(pic.media)], { type: MIME[pic.ext] }));
       }
     }
-    return { path, index, pics: pics.filter(p => p.box && !p.linked), shapes: shapes.filter(s => s.box) };
+    // Table text, row by row (used by auto-map rules, e.g. the "Veeva number" row)
+    const cellText = tc => [...tc.getElementsByTagNameNS(NS.a, 'p')]
+      .map(p => [...p.getElementsByTagNameNS(NS.a, 't')].map(t => t.textContent).join('')).join(' ').replace(/\s+/g, ' ').trim();
+    const tables = [...doc.getElementsByTagNameNS(NS.a, 'tbl')].map(tbl =>
+      [...tbl.getElementsByTagNameNS(NS.a, 'tr')].map(tr => [...tr.children].filter(c => c.localName === 'tc').map(cellText)));
+
+    return { path, index, pics: pics.filter(p => p.box && !p.linked), shapes: shapes.filter(s => s.box), tables };
   }
 
   function revoke(parsed) { if (parsed) for (const s of parsed.slides) for (const p of s.pics) if (p.url) URL.revokeObjectURL(p.url); }
